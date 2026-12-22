@@ -744,6 +744,11 @@ function unlockOrientation() {
    kontrol, ketuk kedua di sisi yang sama <300 ms langsung seek. */
 function onVideoTap(e) {
   if (!cc.enabled || cc.failed || !cc.video) return;
+  /* Item 53: cegah perilaku bawaan browser pada elemen video
+     (tap-to-pause) ikut berjalan sesudah handler ini. Ketukan
+     tunggal hanya menampilkan kontrol; play/pause hanya lewat
+     tombol play. */
+  if (e && e.preventDefault) e.preventDefault();
   var v = cc.video;
   var now = performance.now();
   var rect = v.getBoundingClientRect();
