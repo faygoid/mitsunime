@@ -15,5 +15,5 @@
     "sync:full": "node scripts/sync-cron.js --full"
   },
   "type": "commonjs",
-  "version": "1.5.11"
+  "version": "1.5.12"
 }
