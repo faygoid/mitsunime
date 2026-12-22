@@ -2,9 +2,23 @@
 
 Website streaming anime full-stack berbahasa Indonesia: katalog dari Anikoto API, player MegaPlay, pencarian dari database lokal (SQLite + FTS5), akun (email+password + login Google), dashboard admin tersembunyi. Desain Dark Lime.
 
-**Status (v1.5.8):** 12 perbaikan temuan uji HP v1.5.7 (item 39–50): halaman legal diperbaiki (judul satu baris, garis di bawah judul, tanpa tombol kembali), avatar akun tidak berkedip, login Google tanpa JSON mentah (tiket sekali pakai + halaman transisi), halaman "Lihat Semua" per seksi Beranda, menu ⋮ satu kolom + bisa digeser + tidak hilang sendiri, 8 font subtitle baru (Inter + Comic Neue dihapus), shadow subtitle dengan blur yang bisa diatur, tombol play di tengah video, tanda "Sudah ditonton" per episode (ambang ≥90%), dan cari episode pengganti dropdown. Premium tetap tidak ada. Lolos Cari Bug re-test (API 18/18 + browser 30/30, 0 temuan) + Pentest (0 Critical/High/Medium) — SIAP DEPLOY untuk pemakaian lokal di Termux.
+**Status (v1.5.11):** login Google untuk akun baru sudah terbukti berhasil, termasuk masuk pada percobaan pertama setelah perbaikan callback ganda. Kartu profil pengguna juga tampil benar pada uji HP. v1.5.11 menambahkan `capture_links: none` pada manifest PWA agar login dari Chrome tidak tertangkap masuk ke PWA. Gerbang uji HP yang masih terbuka: verifikasi login Chrome/PWA setelah v1.5.11 terpasang dan ikon PWA dihapus lalu ditambahkan lagi; laporan item 52 (tidak auto-rotate saat video mulai diputar) dan item 53 (ketukan tunggal pada video tidak pause); serta uji kartu profil admin yang bisa flip. Premium tetap tidak ada. Hosting publik belum dianggap live; proyek saat ini terutama berjalan lokal di HP/Termux.
 
 **Menonton wajib login** (keputusan pengguna): tamu tidak bisa menonton. URL embed tidak pernah ada di payload `/api/series/:id`; hanya diberikan lewat `GET /api/series/:id/episodes/:ep/stream` yang butuh sesi login.
+
+## Briefing kolaborator
+
+Semua kolaborator, termasuk AI pendamping masing-masing, wajib membaca [issue briefing #1](https://github.com/faygoid/mitsunime/issues/1) sebelum mengubah kode. README dan issue tersebut adalah sumber briefing bersama; jangan mengandalkan ingatan chat atau briefing AI-ke-AI.
+
+Ringkasnya:
+
+- Ambil tugas lewat issue dan komentar bahwa tugas sedang dikerjakan sebelum mulai coding.
+- Perubahan besar diawali rencana singkat dan menunggu persetujuan Faygo.
+- Bug direproduksi pada kode lama sebelum diperbaiki.
+- Kerjakan perubahan di branch lalu buat Pull Request ke `main`; jangan push langsung ke `main` atau merge PR sendiri tanpa izin Faygo.
+- Uji sendiri sebelum meminta Faygo menguji. Hasil desktop/VM bukan bukti perilaku PWA Android; kebutuhan uji HP harus ditulis jelas di PR.
+- Rahasia hanya di `.env` lokal. Jangan commit `.env`, kata sandi, token, client secret, path admin, kode verifikasi, atau database lokal dari HP Faygo.
+- Perbarui issue saat mulai, terblokir, dan selesai. Tutup issue hanya setelah perubahan masuk `main` dan verifikasinya dicatat.
 
 ## Yang dibutuhkan
 
@@ -99,7 +113,7 @@ mitsunime/
 │   ├── seed-cache.js       # isi cache awal
 │   └── test-email.js       # uji kirim email SMTP
 ├── public/                 # frontend (index, detail, watch, account, settings, admin,
-│   │                       # privacy, terms, fonts Inter + Comic Neue, sw.js, manifest)
+│   │                       # privacy, terms, font subtitle, sw.js, manifest)
 └── data/                   # mitsunime.db (ikut di zip: katalog 9.403 judul, 0 pengguna)
 ```
 
@@ -115,7 +129,9 @@ mitsunime/
 | `GET /api/me` | Profil + level/EXP (wajib login) |
 | `POST /api/change-password` | Ganti password; sesi perangkat lain dicabut |
 | `GET /api/auth/google/config` | Apakah login Google aktif (`{ configured: true/false }`) |
-| `GET /api/auth/google/start` | Mulai login Google (redirect ke Google) |
+| `GET /api/auth/google` | Mulai login Google (redirect ke Google) |
+| `GET /api/auth/google/status` | Status penukaran kode login Google untuk halaman transisi |
+| `GET /api/auth/google/land` | Pasang cookie sesi setelah login Google, lalu redirect ke akun |
 | `GET /api/auth/google/callback` | Callback OAuth Google → sesi + cookie |
 | `POST /api/account/profile` | Ganti nama + preset warna avatar (pengguna email+password) |
 
