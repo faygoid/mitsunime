@@ -18,7 +18,8 @@ Ringkasnya:
 - Kerjakan perubahan di branch lalu buat Pull Request ke `main`; jangan push langsung ke `main` atau merge PR sendiri tanpa izin Faygo.
 - Uji sendiri sebelum meminta Faygo menguji. Hasil desktop/VM bukan bukti perilaku PWA Android; kebutuhan uji HP harus ditulis jelas di PR.
 - Rahasia hanya di `.env` lokal. Jangan commit `.env`, kata sandi, token, client secret, path admin, kode verifikasi, atau database lokal dari HP Faygo.
-- Perbarui issue saat mulai, terblokir, dan selesai. Tutup issue hanya setelah perubahan masuk `main` dan verifikasinya dicatat.
+- Setiap commit wajib mempunyai pesan yang jelas dengan format `jenis: ringkasan perubahan`, misalnya `fix: cegah login Chrome tertangkap PWA`, `feat: tambah pencarian episode`, atau `docs: perbarui briefing kolaborator`. Hindari pesan seperti `update` atau `fix bug` saja.
+- Perbarui issue saat mulai, terblokir, dan selesai. Issue tugas ditutup sebagai completed hanya setelah perubahan masuk `main` dan verifikasinya dicatat; issue yang selesai tidak dihapus. Issue briefing #1 tetap open sebagai referensi selama kolaborasi berjalan.
 
 ## Yang dibutuhkan
 
