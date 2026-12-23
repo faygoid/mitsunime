@@ -1,7 +1,7 @@
 /* ============================================================
-   storage.js — Data lokal Mitsunime (localStorage, untuk tamu)
-   - Favorit tamu: dipakai bila pengguna BELUM login. Bila sudah
-     login, favorit memakai endpoint server (/api/favorites).
+   storage.js — Data lokal Mitsunime (localStorage)
+   - Daftar Saya wajib login dan memakai endpoint server
+     (/api/favorites); tidak ada favorit lokal untuk tamu (Bug 1).
    - Episode ditonton: penanda lokal, dipakai untuk centang di
      daftar episode saat data server belum dimuat.
    - Lanjutkan Menonton: hanya dari server (menonton wajib login),
@@ -10,7 +10,6 @@
    halaman tetap jalan (fitur lokal hilang, bukan halaman rusak).
    ============================================================ */
 
-var LS_FAVORITES = 'mitsu_favorites_v1';
 var LS_WATCHED = 'mitsu_watched_v1';
 
 function lsRead(key, fallback) {
@@ -30,49 +29,6 @@ function lsWrite(key, value) {
   } catch (err) {
     return false;
   }
-}
-
-/* ---------- Favorit tamu ---------- */
-function getLocalFavorites() {
-  var list = lsRead(LS_FAVORITES, []);
-  return Array.isArray(list) ? list : [];
-}
-
-function isLocalFavorite(animeId) {
-  return getLocalFavorites().some(function (f) { return String(f.id) === String(animeId); });
-}
-
-function toggleLocalFavorite(anime) {
-  var list = getLocalFavorites();
-  var id = String(anime.id);
-  var exists = list.some(function (f) { return String(f.id) === id; });
-  if (exists) {
-    list = list.filter(function (f) { return String(f.id) !== id; });
-  } else {
-    list.unshift({
-      id: anime.id,
-      title: anime.title || '',
-      /* v1.5.2 item 5: simpan juga judul Jepang supaya favorit tamu
-         (dirender cardHTML) tampil romaji seperti halaman lain. */
-      alternative: anime.alternative || '',
-      poster: anime.poster || '',
-      score: anime.score || null,
-      year: anime.year || null,
-      status: anime.status || '',
-      is_sub: anime.is_sub || 0,
-      is_dub: anime.is_dub || 0,
-      sub_indo: anime.sub_indo || 0,
-      terms_by_type: anime.terms_by_type || null,
-      savedAt: Date.now(),
-    });
-  }
-  lsWrite(LS_FAVORITES, list);
-  return !exists;
-}
-
-function removeLocalFavorite(animeId) {
-  var list = getLocalFavorites().filter(function (f) { return String(f.id) !== String(animeId); });
-  lsWrite(LS_FAVORITES, list);
 }
 
 /* ---------- Episode ditonton (penanda lokal) ---------- */

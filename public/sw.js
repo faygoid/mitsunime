@@ -1,5 +1,5 @@
 /* ============================================================
-   sw.js — Service worker Mitsunime (v1.5.8)
+   sw.js — Service worker Mitsunime (v1.5.13)
    Cache-first HANYA untuk app shell (daftar SHELL di bawah, dengan
    ?v= PERSIS seperti yang dirujuk HTML yang disajikan). SEGALA YANG
    LAIN — semua /api/* (termasuk /api/hd/*: segmen video + VTT +
@@ -9,7 +9,7 @@
    Cache Storage. SW tidak mengubah request apa pun.
    ============================================================ */
 
-var CACHE_NAME = 'mitsu-v1.5.11';
+var CACHE_NAME = 'mitsu-v1.5.13';
 
 /* Daftar SHELL — dicatat persis di laporan Frontend v1.5.4.
    HTML: '/' + 12 halaman publik (tanpa query — navigasi tidak
@@ -34,9 +34,9 @@ var SHELL = [
   '/privacy.html', '/terms.html',
   '/css/style.css?v=1.5.10', '/css/admin.css?v=1.3.2',
   '/js/api.js?v=1.5.9',
-  '/js/common.js?v=1.5.9', '/js/storage.js?v=1.5.2',
+  '/js/common.js?v=1.5.9', '/js/storage.js?v=1.5.13',
   '/js/account.js?v=1.5.10', '/js/admin.js?v=1.5.9',
-  '/js/browse.js?v=1.3.2', '/js/detail.js?v=1.5.9',
+  '/js/browse.js?v=1.5.13', '/js/detail.js?v=1.5.13',
   '/js/home.js?v=1.5.2', '/js/list.js?v=1.5.9',
   '/js/search.js?v=1.5.2', '/js/settings.js?v=1.5.9',
   '/js/subprefs.js?v=1.5.3', '/js/subs.js?v=1.5.4',
