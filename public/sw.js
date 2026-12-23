@@ -9,7 +9,7 @@
    Cache Storage. SW tidak mengubah request apa pun.
    ============================================================ */
 
-var CACHE_NAME = 'mitsu-v1.5.11';
+var CACHE_NAME = 'mitsu-v1.5.14';
 
 /* Daftar SHELL — dicatat persis di laporan Frontend v1.5.4.
    HTML: '/' + 12 halaman publik (tanpa query — navigasi tidak
@@ -32,7 +32,7 @@ var SHELL = [
   '/list.html',
   '/search.html', '/settings.html', '/watch.html',
   '/privacy.html', '/terms.html',
-  '/css/style.css?v=1.5.10', '/css/admin.css?v=1.3.2',
+  '/css/style.css?v=1.5.14', '/css/admin.css?v=1.3.2',
   '/js/api.js?v=1.5.9',
   '/js/common.js?v=1.5.9', '/js/storage.js?v=1.5.2',
   '/js/account.js?v=1.5.10', '/js/admin.js?v=1.5.9',
@@ -40,7 +40,7 @@ var SHELL = [
   '/js/home.js?v=1.5.2', '/js/list.js?v=1.5.9',
   '/js/search.js?v=1.5.2', '/js/settings.js?v=1.5.9',
   '/js/subprefs.js?v=1.5.3', '/js/subs.js?v=1.5.4',
-  '/js/watch.js?v=1.5.6', '/js/vendor/hls.min.js?v=1.5.0',
+  '/js/watch.js?v=1.5.14', '/js/vendor/hls.min.js?v=1.5.0',
   '/icons/icon-192.png', '/icons/icon-512.png',
   '/icons/icon-512-maskable.png',
   '/icons/mitsunime-favicon-1024.png',
