@@ -153,7 +153,14 @@ async function onToggleFav() {
     }
     updateFavBtn();
   } catch (err) {
-    showToast((err && err.message) || 'Gagal menyimpan favorit.', 'error');
+    if (err && err.status === 401) {
+      /* Sesi habis di tengah halaman: perlakukan sama seperti tamu. */
+      detail.loggedIn = false;
+      showToast('Masuk dulu untuk memakai Daftar Saya.', 'error');
+      setTimeout(function () { window.location.href = '/account.html?mode=login'; }, 900);
+    } else {
+      showToast((err && err.message) || 'Gagal menyimpan favorit.', 'error');
+    }
   } finally {
     if (btn) btn.disabled = false;
   }

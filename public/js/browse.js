@@ -167,6 +167,11 @@ async function removeFav(animeId) {
     showToast('Dihapus dari Daftar Saya.');
     initFavoritesPage();
   } catch (err) {
-    showToast((err && err.message) || 'Gagal menghapus favorit.', 'error');
+    if (err && err.status === 401) {
+      showToast('Masuk dulu untuk memakai Daftar Saya.', 'error');
+      setTimeout(function () { window.location.href = '/account.html?mode=login'; }, 900);
+    } else {
+      showToast((err && err.message) || 'Gagal menghapus favorit.', 'error');
+    }
   }
 }
