@@ -1,8 +1,8 @@
 /* ============================================================
    browse.js — Halaman genre, A–Z, dan Daftar Saya (task-10)
    Dipakai genre.html, az.html, dan favorites.html.
-   Daftar Saya: server (/api/favorites) bila login, localStorage
-   bila tamu.
+   Daftar Saya: server (/api/favorites) dan wajib login (Bug 1);
+   tamu diarahkan masuk, tidak ada daftar lokal.
    ============================================================ */
 
 document.addEventListener('DOMContentLoaded', function () {
@@ -131,13 +131,13 @@ async function initFavoritesPage() {
   box.innerHTML = skeletonGridHTML(10);
   try {
     var me = await currentUser();
-    var list = [];
-    if (me) {
-      var res = await apiFavorites();
-      list = res.data;
-    } else {
-      list = getLocalFavorites();
+    if (!me) {
+      box.innerHTML = stateHTML('empty', 'Masuk dulu untuk melihat Daftar Saya',
+        'Daftar Saya hanya untuk pengguna yang sudah login.', 'Masuk / Daftar', '/account.html?mode=login');
+      return;
     }
+    var res = await apiFavorites();
+    var list = res.data;
     if (!list.length) {
       box.innerHTML = stateHTML('empty', 'Belum ada favorit', 'Tambahkan anime ke Daftar Saya dari halaman detail anime.', 'Jelajahi Anime', '/');
       return;
@@ -158,8 +158,12 @@ async function initFavoritesPage() {
 async function removeFav(animeId) {
   try {
     var me = await currentUser();
-    if (me) await apiRemoveFavorite(animeId);
-    else removeLocalFavorite(animeId);
+    if (!me) {
+      showToast('Masuk dulu untuk memakai Daftar Saya.', 'error');
+      setTimeout(function () { window.location.href = '/account.html?mode=login'; }, 900);
+      return;
+    }
+    await apiRemoveFavorite(animeId);
     showToast('Dihapus dari Daftar Saya.');
     initFavoritesPage();
   } catch (err) {

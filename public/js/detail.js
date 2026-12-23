@@ -21,7 +21,7 @@ document.addEventListener('DOMContentLoaded', function () {
 
 var PAGE_SIZE = 50;
 var EP_SEARCH_MAX = 100; /* v1.5.8 item 50: hasil pencarian yang ditampilkan */
-var detail = { anime: null, episodes: [], shown: PAGE_SIZE, asc: true, fav: false, loggedIn: false, progress: {}, query: '', searchBound: false };
+var detail = { anime: null, episodes: [], shown: PAGE_SIZE, asc: true, fav: false, favLoaded: false, loggedIn: false, progress: {}, query: '', searchBound: false };
 
 async function initDetail(id) {
   var root = document.getElementById('detail-root');
@@ -103,11 +103,14 @@ async function loadFavoriteState() {
       var list = await apiFavorites();
       detail.fav = list.data.some(function (f) { return String(f.id) === String(a.id); });
     } else {
-      detail.fav = isLocalFavorite(a.id);
+      /* Bug 1: Daftar Saya wajib login; tamu tidak punya daftar lokal. */
+      detail.fav = false;
     }
   } catch (err) {
-    detail.fav = isLocalFavorite(a.id);
+    detail.loggedIn = false;
+    detail.fav = false;
   }
+  detail.favLoaded = true;
   updateFavBtn();
 }
 
@@ -129,6 +132,14 @@ async function onToggleFav() {
   var btn = document.getElementById('btn-fav');
   if (btn) btn.disabled = true;
   try {
+    if (!detail.favLoaded) await loadFavoriteState();
+    if (!detail.loggedIn) {
+      /* Bug 1: tamu diberi peringatan lalu diarahkan masuk; tidak
+         ada penambahan lokal dan API pun menolak tamu dengan 401. */
+      showToast('Masuk dulu untuk memakai Daftar Saya.', 'error');
+      setTimeout(function () { window.location.href = '/account.html?mode=login'; }, 900);
+      return;
+    }
     if (detail.loggedIn) {
       if (detail.fav) {
         await apiRemoveFavorite(a.id);
@@ -139,9 +150,6 @@ async function onToggleFav() {
         detail.fav = true;
         showToast('Ditambahkan ke Daftar Saya.');
       }
-    } else {
-      detail.fav = toggleLocalFavorite(a);
-      showToast(detail.fav ? 'Ditambahkan ke Daftar Saya (disimpan di HP ini).' : 'Dihapus dari Daftar Saya.');
     }
     updateFavBtn();
   } catch (err) {
