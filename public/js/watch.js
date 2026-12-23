@@ -62,6 +62,7 @@ var watch = {
   hd: null, subs: null, subMode: 'id', subStatus: null, subHasEn: false,
   mpUrls: null, mpIdx: 0, mpNames: [], mpFallbacks: [],
   hdResolvedOnce: false, hlsLoading: null,
+  fav: false, favBusy: false, /* row aksi Daftar Saya (issue #7) */
 };
 
 function clearPlayerTimer() {
@@ -127,6 +128,7 @@ function renderWatchHead() {
     });
   });
 
+  initWatchActions();
   var btnPrev = document.getElementById('btn-prev');
   if (btnPrev) btnPrev.addEventListener('click', function () { goEpisode(watch.epNum - 1); });
   var btnNext = document.getElementById('btn-next');
@@ -146,6 +148,110 @@ function renderWatchHead() {
 
   window.addEventListener('message', onPlayerMessage);
   wirePlayerControls();
+}
+
+/* ---------- Row aksi bawah judul (issue #7) ----------
+   Daftar Saya memakai API favorit yang sudah ada. Tanpa login tombol
+   TIDAK menambah apa pun (selaras Bug 1 Glenn): beri tahu lalu arahkan
+   ke login. Bagikan memakai Web Share API, cadangan salin tautan. */
+function initWatchActions() {
+  var detailBtn = document.getElementById('btn-watch-detail');
+  if (detailBtn && watch.anime) {
+    detailBtn.href = '/detail.html?id=' + encodeURIComponent(watch.anime.id);
+  }
+  var favBtn = document.getElementById('btn-watch-fav');
+  if (favBtn) favBtn.addEventListener('click', onToggleWatchFav);
+  var shareBtn = document.getElementById('btn-watch-share');
+  if (shareBtn) shareBtn.addEventListener('click', onShareWatch);
+  loadWatchFavState();
+}
+async function loadWatchFavState() {
+  if (!watch.loggedIn || !watch.anime) { updateWatchFavBtn(); return; }
+  try {
+    var list = await apiFavorites();
+    watch.fav = list.data.some(function (f) { return String(f.id) === String(watch.anime.id); });
+  } catch (err) { watch.fav = false; }
+  updateWatchFavBtn();
+}
+function updateWatchFavBtn() {
+  var btn = document.getElementById('btn-watch-fav');
+  if (!btn) return;
+  btn.classList.toggle('is-active', !!watch.fav);
+  btn.setAttribute('aria-pressed', watch.fav ? 'true' : 'false');
+  btn.setAttribute('aria-label', watch.fav ? 'Sudah di Daftar Saya, ketuk untuk menghapus' : 'Tambah ke Daftar Saya');
+  var label = document.getElementById('btn-watch-fav-label');
+  if (label) label.textContent = watch.fav ? 'Sudah di Daftar Saya' : 'Daftar Saya';
+}
+async function onToggleWatchFav() {
+  if (!watch.anime || watch.favBusy) return;
+  if (!watch.loggedIn) {
+    showToast('Masuk dulu untuk memakai Daftar Saya.', 'error');
+    setTimeout(function () { window.location.href = '/account.html?mode=login'; }, 700);
+    return;
+  }
+  var btn = document.getElementById('btn-watch-fav');
+  watch.favBusy = true;
+  if (btn) btn.disabled = true;
+  try {
+    if (watch.fav) {
+      await apiRemoveFavorite(watch.anime.id);
+      watch.fav = false;
+      showToast('Dihapus dari Daftar Saya.');
+    } else {
+      await apiAddFavorite(watch.anime.id);
+      watch.fav = true;
+      showToast('Ditambahkan ke Daftar Saya.');
+    }
+    updateWatchFavBtn();
+  } catch (err) {
+    if (err && err.status === 401) {
+      watch.loggedIn = false;
+      watch.fav = false;
+      updateWatchFavBtn();
+      showToast('Sesi login habis. Masuk lagi untuk memakai Daftar Saya.', 'error');
+      setTimeout(function () { window.location.href = '/account.html?mode=login'; }, 700);
+    } else {
+      showToast((err && err.message) || 'Gagal menyimpan Daftar Saya.', 'error');
+    }
+  } finally {
+    watch.favBusy = false;
+    if (btn) btn.disabled = false;
+  }
+}
+async function onShareWatch() {
+  var title = watch.anime ? decodeEntities(displayTitle(watch.anime) || 'Mitsunime') : 'Mitsunime';
+  var epLabel = watch.currentEp ? ' Episode ' + watch.currentEp.number : '';
+  /* Pentest P1: URL kanonis dari id/ep/lang saat ini — parameter asing
+     atau fragment di URL halaman tidak ikut terbagikan. */
+  var url = window.location.origin + '/watch.html?id=' +
+    encodeURIComponent(watch.anime ? watch.anime.id : '') +
+    '&ep=' + encodeURIComponent(watch.epNum || 1) +
+    '&lang=' + encodeURIComponent(watch.lang || 'sub');
+  if (navigator.share) {
+    try {
+      await navigator.share({ title: title + epLabel + ' — Mitsunime', text: title + epLabel, url: url });
+      return;
+    } catch (err) {
+      if (err && err.name === 'AbortError') return;
+      /* jatuh ke salin tautan di bawah */
+    }
+  }
+  try {
+    await navigator.clipboard.writeText(url);
+    showToast('Tautan disalin.');
+  } catch (err) {
+    var ta = document.createElement('textarea');
+    ta.value = url;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    var ok = false;
+    try { ok = document.execCommand('copy'); } catch (e) {}
+    ta.remove();
+    showToast(ok ? 'Tautan disalin.' : 'Gagal menyalin tautan.', ok ? undefined : 'error');
+  }
 }
 
 /* ---------- Kontrol player: video HD, iframe, pemilih server ---------- */
@@ -304,6 +410,7 @@ var cc = {
   dropInFlight: false, dropLastAt: 0, dropCount: 0, applyDeferred: false,
   inited: false, failed: false,
   menuDrag: null, dragEndAt: 0, /* v1.5.8 item 46: status drag menu */
+  buffering: false, bufferingTextTimer: null, /* issue #7: spinner buffering tanpa tombol tengah */
 };
 
 function ccEl(id) { return document.getElementById(id); }
@@ -313,23 +420,51 @@ function fallbackNativeControls() {
   cc.enabled = false;
   var v = cc.video || ccEl('player-video');
   if (v) { try { v.setAttribute('controls', ''); } catch (e) {} }
-  ['player-bar', 'player-menu', 'player-center'].forEach(function (id) {
+  ['player-bar', 'player-menu', 'player-center', 'player-buffering'].forEach(function (id) {
     var el = ccEl(id);
     if (el) el.hidden = true;
   });
 }
 
 function refreshBarDom() {
+  refreshLangTabs();
   if (!cc.bar || !cc.center || !cc.video) return;
   cc.bar.hidden = !(cc.enabled && cc.visible && !cc.overlayUp);
-  /* Item 48 H2 (v1.5.8, T3): tombol play tengah tampil saat pause —
-     JUGA di atas overlay loading (bukan overlay error): saat video
-     mentok "Memuat video..." dalam keadaan jeda, pengguna tetap
-     punya tombol untuk mencoba lagi. Kelas --over-overlay menaikkan
-     z-index di atas overlay (5). */
-  var overLoading = cc.overlayUp && typeof watch !== 'undefined' && watch.overlayKind === 'loading';
-  cc.center.hidden = !(cc.enabled && cc.video.paused && (!cc.overlayUp || overLoading));
-  if (cc.center.classList) cc.center.classList.toggle('player__center--over-overlay', overLoading && !cc.center.hidden);
+  /* Issue #7 Bug 2: saat loading/buffering tombol play tengah hilang
+     total — hanya spinner + teks loading yang tampil, tidak bertumpuk.
+     Jalan keluar loading mentok tetap overlay error (Coba Lagi/Ganti
+     Server) sesudah timeout, bukan tombol play di atas spinner. */
+  cc.center.hidden = !(cc.enabled && cc.video.paused && !cc.overlayUp && !cc.buffering);
+}
+/* Segmented SUB/DUB overlay kanan atas player: pada Server HD tampil
+   dan hilang bersama kontrol; pada server iframe tetap tampil kecil
+   supaya bahasa tetap bisa diganti (kontrol iframe tidak bisa diubah,
+   segmented adalah overlay Mitsunime di pojok kanan atas). */
+function refreshLangTabs() {
+  var tabs = document.getElementById('lang-tabs');
+  if (!tabs) return;
+  /* Overlay error: segmented disembunyikan supaya tidak menutupi judul
+     error; ganti bahasa tetap bisa lewat tombol Ganti Bahasa overlay. */
+  if (watch.overlayKind === 'error') { tabs.hidden = true; return; }
+  var srv = watch.servers && watch.servers[watch.serverIdx];
+  if (!srv || srv.kind !== 'hd') { tabs.hidden = false; return; }
+  var show = cc.visible || cc.menuOpen || cc.overlayUp || !cc.video || cc.video.paused;
+  tabs.hidden = !show;
+}
+function setBuffering(on) {
+  var box = document.getElementById('player-buffering');
+  var text = document.getElementById('player-buffering-text');
+  if (cc.bufferingTextTimer) { clearTimeout(cc.bufferingTextTimer); cc.bufferingTextTimer = null; }
+  cc.buffering = !!on;
+  if (box) box.hidden = !on;
+  if (text) text.hidden = true;
+  if (on && text) {
+    cc.bufferingTextTimer = setTimeout(function () {
+      cc.bufferingTextTimer = null;
+      if (cc.buffering) text.hidden = false;
+    }, 2000);
+  }
+  refreshBarDom();
 }
 
 function clearHideTimer() {
@@ -404,6 +539,38 @@ function dropCueOnce(reason) {
   return true;
 }
 
+/* Cue subtitle: posisi TETAP di atas bar dua baris, tidak bergeser
+   saat kontrol muncul/hilang dan tidak bertumpuk seekbar/tombol.
+   Garis cue dihitung dari tinggi bar terukur (mobile/desktop beda),
+   dibatasi supaya cue tiga baris tetap muat di tinggi player. */
+function cueLineFromBottom() {
+  var barH = (cc.bar && cc.bar.offsetHeight) || (window.innerWidth > 768 ? 118 : 102);
+  var playerH = (cc.player && cc.player.clientHeight) || 0;
+  var lineH = 28; /* font cue bawaan 20px, line-height 1,4 */
+  var need = Math.ceil((barH + 6) / lineH) + 1;
+  if (playerH > 0) {
+    var maxLines = Math.floor((playerH - 3 * lineH) / lineH) + 1;
+    if (maxLines >= 2 && need > maxLines) need = maxLines;
+  }
+  return -Math.max(2, need);
+}
+function raiseCueTrack(track) {
+  if (!track || !track.cues) return;
+  var line = cueLineFromBottom();
+  for (var i = 0; i < track.cues.length; i++) {
+    var cue = track.cues[i];
+    try {
+      cue.snapToLines = true;
+      if (cue.line !== line) cue.line = line;
+    } catch (e) {}
+  }
+}
+function raiseAllCues() {
+  var video = cc.video || document.getElementById('player-video');
+  if (!video) return;
+  for (var i = 0; i < video.textTracks.length; i++) raiseCueTrack(video.textTracks[i]);
+}
+
 /* Pemicu (b): cuechange pada track yang showing. Diikat SATU KALI per
    objek TextTrack (marker _mitsuCueDrop) — rebuildTrack() membuat
    elemen <track> baru tiap batch, jadi track baru mendapat ikatan
@@ -412,6 +579,7 @@ function bindCueDrop(track) {
   if (!track || track._mitsuCueDrop) return;
   track._mitsuCueDrop = true;
   track.addEventListener('cuechange', function () {
+    raiseCueTrack(track); /* posisi cue tetap, apa pun keadaan kontrol */
     if (cc.visible) return; /* kontrol tampil: cue memang terangkat */
     if (!cc.enabled || cc.failed) return;
     var video = cc.video;
@@ -429,14 +597,38 @@ function setCustomBarEnabled(on) {
   refreshBarDom();
 }
 
-function openPlayerMenu() {
+function openPlayerMenu(focusSectionId) {
   if (!cc.enabled || cc.failed || !cc.menu) return;
-  resetMenuPosition(); /* item 46: tiap buka, posisi kembali default */
+  if (!cc.menuOpen) resetMenuPosition(); /* item 46: tiap buka, posisi kembali default */
   cc.menuOpen = true;
   cc.menu.hidden = false;
   var btn = ccEl('player-menu-btn');
   if (btn) btn.setAttribute('aria-expanded', 'true');
+  var ccBtn = ccEl('player-cc');
+  if (ccBtn) ccBtn.setAttribute('aria-expanded', 'true');
   clearHideTimer(); /* item 47: timer ditangguhkan selama menu terbuka */
+  refreshLangTabs();
+  /* Landscape pendek: menu tidak boleh terpotong di atas viewport.
+     Bila kotak menu keluar viewport dan tidak fullscreen, geser
+     halaman supaya player (dan menu di dalamnya) terlihat. */
+  if (!document.fullscreenElement && cc.menu && cc.player) {
+    var menuRect = cc.menu.getBoundingClientRect();
+    if (menuRect.top < 72 || menuRect.bottom > window.innerHeight - 8) {
+      cc.player.scrollIntoView({ block: 'start' });
+      /* Kepala situs lengket menutupi bagian atas player; beri ruang
+         supaya gagang menu tetap terlihat dan bisa diraih. */
+      var afterRect = cc.menu.getBoundingClientRect();
+      if (afterRect.top < 72) window.scrollBy(0, afterRect.top - 72);
+    }
+  }
+  if (focusSectionId) {
+    var section = document.getElementById(focusSectionId);
+    if (section) {
+      section.scrollIntoView({ block: 'nearest' });
+      var first = section.querySelector('button, select, input');
+      if (first) first.focus({ preventScroll: true });
+    }
+  }
 }
 /* v1.5.8 item 47 — menu menutup HANYA lewat 5 jalur (§4.9.3 butir 3):
    outside / toggle / esc / server / overlay / fullscreen. Alasan lain
@@ -453,6 +645,8 @@ function closePlayerMenu(reason) {
   if (cc.menu) cc.menu.hidden = true;
   var btn = ccEl('player-menu-btn');
   if (btn) btn.setAttribute('aria-expanded', 'false');
+  var ccBtn = ccEl('player-cc');
+  if (ccBtn) ccBtn.setAttribute('aria-expanded', 'false');
   resetMenuPosition(); /* item 46: posisi kembali default tiap tutup */
   /* item 47 butir 4: sesudah menu tertutup, timer 3,6 dtk jalan lagi. */
   if (cc.visible) armHideTimer();
@@ -631,10 +825,15 @@ function syncTimeUI() {
   var timeEl = ccEl('player-time');
   if (timeEl) timeEl.textContent = fmtTime(v.currentTime) + ' / ' + fmtTime(v.duration);
   var seek = ccEl('player-seek');
-  if (seek && !cc.scrubbing) {
+  if (seek) {
     var dur = v.duration || 0;
-    if (dur > 0) seek.max = String(dur);
-    seek.value = String(v.currentTime || 0);
+    if (!cc.scrubbing) {
+      if (dur > 0) seek.max = String(dur);
+      seek.value = String(v.currentTime || 0);
+    }
+    var pct = dur > 0 ? Math.max(0, Math.min(100, ((parseFloat(seek.value) || 0) / dur) * 100)) : 0;
+    seek.style.setProperty('--seek-pct', pct + '%');
+    seek.setAttribute('aria-valuetext', fmtTime(v.currentTime) + ' dari ' + fmtTime(v.duration));
   }
 }
 function syncVolumeUI() {
@@ -782,8 +981,9 @@ function onPlayerKeydown(e) {
   if (!cc.enabled || cc.failed) return;
   var t = e.target;
   var tag = t && t.tagName;
-  if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
   var k = e.key;
+  if (k === 'Escape' && cc.menuOpen) { closePlayerMenu('esc'); resetHideTimer(); return; }
+  if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
   if (k === ' ' || k === 'k' || k === 'K') { e.preventDefault(); togglePlay(); }
   else if (k === 'f' || k === 'F') { toggleFullscreen(); }
   else if (k === 'm' || k === 'M') { toggleMute(); }
@@ -802,9 +1002,10 @@ function onDocumentClickCapture(e) {
   if (!cc.menuOpen) return;
   if (cc.menuDrag) return; /* item 46: sedang drag — bukan ketuk-di-luar */
   if (Date.now() - (cc.dragEndAt || 0) < 500) return; /* item 46: klik sesudah drag */
-  var menu = cc.menu, btn = ccEl('player-menu-btn');
+  var menu = cc.menu, btn = ccEl('player-menu-btn'), ccBtn = ccEl('player-cc');
   if (menu && menu.contains(e.target)) return;
   if (btn && btn.contains(e.target)) return;
+  if (ccBtn && ccBtn.contains(e.target)) return;
   e.stopPropagation();
   e.preventDefault();
   closePlayerMenu('outside');
@@ -824,7 +1025,12 @@ function setSubMode(mode) {
   applySubMode();
   var sel = document.getElementById('sub-select');
   if (sel) sel.value = mode;
+  syncCcButton();
   renderMenuLang();
+}
+function syncCcButton() {
+  var btn = ccEl('player-cc');
+  if (btn) btn.setAttribute('aria-pressed', watch.subMode !== 'off' ? 'true' : 'false');
 }
 
 function renderMenuLang() {
@@ -899,8 +1105,31 @@ function initCustomControls() {
     cc.video = video; cc.player = player; cc.bar = bar; cc.menu = menu; cc.center = center;
     ccEl('player-play').addEventListener('click', function () { togglePlay(); resetHideTimer(); });
     ccEl('player-center-play').addEventListener('click', function () { togglePlay(); });
+    ccEl('player-back10').addEventListener('click', function () { seekBy(-10); showCustomControls(); resetHideTimer(); });
+    ccEl('player-fwd10').addEventListener('click', function () { seekBy(10); showCustomControls(); resetHideTimer(); });
     ccEl('player-mute').addEventListener('click', function () { toggleMute(); resetHideTimer(); });
+    ccEl('player-cc').addEventListener('click', function () {
+      if (cc.menuOpen) closePlayerMenu('toggle');
+      else openPlayerMenu('menu-sub');
+    });
     ccEl('player-menu-btn').addEventListener('click', function () { togglePlayerMenu(); });
+    /* PiP hanya bila browser dan video mendukung; selain itu tombol
+       tetap hidden, tidak ada tombol mati. */
+    var pipBtn = ccEl('player-pip');
+    if (pipBtn && document.pictureInPictureEnabled && !video.disablePictureInPicture &&
+        typeof video.requestPictureInPicture === 'function') {
+      pipBtn.hidden = false;
+      pipBtn.addEventListener('click', function () {
+        if (document.pictureInPictureElement) {
+          document.exitPictureInPicture().catch(function () {});
+        } else {
+          video.requestPictureInPicture().catch(function () {
+            showToast('Gambar dalam gambar tidak bisa dibuka.', 'error');
+          });
+        }
+        resetHideTimer();
+      });
+    }
     /* Item 46 (v1.5.8, T2): drag menu lewat gagang. Panah keyboard
        menggeser 16 px (dengan jepit yang sama). */
     var grip = ccEl('player-menu-grip');
@@ -939,8 +1168,33 @@ function initCustomControls() {
       resetHideTimer();
     });
     video.addEventListener('click', onVideoTap);
-    video.addEventListener('playing', function () { syncPlayUI(); showCustomControls(); });
-    video.addEventListener('pause', function () { syncPlayUI(); showCustomControls(); });
+    /* Desktop: gerak mouse di player menampilkan bar yang auto-hide
+       dan me-reset timernya. Hanya pointer halus (mouse/trackpad);
+       tap mobile dan ketuk tunggal item 53 tidak disentuh. */
+    player.addEventListener('mousemove', function () {
+      if (!cc.enabled || cc.failed || cc.overlayUp) return;
+      if (window.matchMedia && !window.matchMedia('(hover: hover)').matches && window.innerWidth <= 768) return;
+      var now = Date.now();
+      if (now - (cc.lastMouseMoveAt || 0) < 150) return;
+      cc.lastMouseMoveAt = now;
+      showCustomControls();
+    });
+    /* Tinggi player berubah (resize/fullscreen): garis cue dihitung
+       ulang supaya tetap di atas bar dan tidak bergeser sendiri. */
+    /* Batch terjemahan menambah cue sesudah track dibuat; naikkan
+       berkala supaya cue baru tidak tampil di garis lama engine. */
+    setInterval(function () { if (cc.enabled && !cc.failed) raiseAllCues(); }, 2000);
+    var cueResizeTimer = null;
+    window.addEventListener('resize', function () {
+      if (cueResizeTimer) clearTimeout(cueResizeTimer);
+      cueResizeTimer = setTimeout(function () { cueResizeTimer = null; raiseAllCues(); }, 200);
+    });
+    video.addEventListener('playing', function () { setBuffering(false); syncPlayUI(); showCustomControls(); });
+    video.addEventListener('pause', function () { setBuffering(false); syncPlayUI(); showCustomControls(); });
+    video.addEventListener('waiting', function () {
+      if (cc.enabled && watch.playerAlive && watch.overlayKind !== 'loading') setBuffering(true);
+    });
+    video.addEventListener('canplay', function () { if (cc.buffering) setBuffering(false); });
     video.addEventListener('timeupdate', syncTimeUI);
     video.addEventListener('loadedmetadata', syncTimeUI);
     video.addEventListener('durationchange', syncTimeUI);
@@ -983,6 +1237,7 @@ function initCustomControls() {
     player.addEventListener('keydown', onPlayerKeydown);
     document.addEventListener('click', onDocumentClickCapture, true);
     renderMenuSpeed();
+    syncCcButton();
     syncPlayUI();
     syncVolumeUI();
     syncTimeUI();
@@ -1032,7 +1287,12 @@ async function loadEpisode(epNum, lang) {
   var wtEl = document.getElementById('watch-title');
   if (wtEl) wtEl.textContent = decodeEntities(displayTitle(watch.anime) || 'Tonton');
   var weEl = document.getElementById('watch-ep-title');
-  if (weEl) weEl.textContent = 'Episode ' + ep.number + (ep.title ? ' — ' + decodeEntities(ep.title) : '');
+  if (weEl) {
+    var epTitle = ep.title ? decodeEntities(ep.title).trim() : '';
+    var epLabel = 'Episode ' + ep.number;
+    weEl.textContent = (!epTitle || epTitle.toLowerCase() === epLabel.toLowerCase())
+      ? epLabel : epLabel + ' — ' + epTitle;
+  }
   document.querySelectorAll('#lang-tabs .lang-tab').forEach(function (tab) {
     var active = tab.getAttribute('data-lang') === lang;
     tab.classList.toggle('is-active', active);
@@ -1092,11 +1352,19 @@ async function loadEpisode(epNum, lang) {
 }
 
 /* ---------- Pemilih server ---------- */
+/* Nama server dari data bisa membawa embel-embel bahasa lama, misalnya
+   "Server Mitsunime (Sub Indo)" saat DUB aktif. Label tampil selalu
+   mengikuti bahasa aktif. */
+function displayServerName(name) {
+  if (!name) return name;
+  var langLabel = watch.lang === 'dub' ? '(Dub)' : '(Sub Indo)';
+  return String(name).replace(/\((?:Sub Indo|Sub|Dub)\)/i, langLabel);
+}
 function populateServerSelect() {
   var sel = document.getElementById('server-select');
   if (!sel) return;
   sel.innerHTML = watch.servers.map(function (s) {
-    return '<option value="' + esc(s.key) + '">' + esc(s.name) + '</option>';
+    return '<option value="' + esc(s.key) + '">' + esc(displayServerName(s.name)) + '</option>';
   }).join('');
   syncServerSelect();
 }
@@ -1154,9 +1422,10 @@ function playServer(idx, resumeTime) {
   /* v1.5.3 item 13: bar custom hanya untuk Server HD; pindah server
      menutup menu (§5.8.2 (e)) dan mereset kecepatan ke 1× (§5.4.7). */
   setCustomBarEnabled(srv.kind === 'hd');
+  refreshLangTabs();
   closePlayerMenu('server');
   resetPlaybackRate();
-  showPlayerLoading('Memuat video… (Server: ' + srv.name + ')');
+  showPlayerLoading('Memuat video… (Server: ' + displayServerName(srv.name) + ')');
   armPlayerTimer();
   watch.playerHardTimer = setTimeout(function () {
     watch.playerHardTimer = null;
@@ -1179,7 +1448,9 @@ function retryCurrentServer() {
   watch.failedServers = [];
   hidePlayerOverlay();
   if (!watch.servers.length || watch.serverIdx < 0 || watch.serverIdx >= watch.servers.length) {
-    showPlayerError('Video gagal dimuat', 'Tidak ada server video untuk episode ini. Coba ganti bahasa atau kembali ke detail anime.', true);
+    /* Daftar server belum sempat tiba (endpoint stream gagal):
+       muat ulang episode + bahasa saat ini dari awal. */
+    loadEpisode(watch.epNum, watch.lang);
     return;
   }
   playServer(watch.serverIdx);
@@ -1272,6 +1543,11 @@ function stopHd() {
   }
   showHdControls(false);
   hideQualityMenu();
+  setBuffering(false);
+  ['btn-skip-intro', 'btn-skip-outro'].forEach(function (id) {
+    var b = document.getElementById(id);
+    if (b) b.hidden = true;
+  });
   var st = document.getElementById('sub-status');
   if (st) { st.textContent = ''; st.classList.remove('sub-status--error'); }
 }
@@ -1358,6 +1634,7 @@ async function playHdServer(entry, resumeTime) {
     tr.srclang = t.lang || 'en';
     tr.src = t.url;
     if (t.default) tr.setAttribute('default', '');
+    tr.addEventListener('load', function () { raiseAllCues(); });
     video.appendChild(tr);
   });
   renderSubMenu(tracks);
@@ -1488,6 +1765,7 @@ function applySubMode() {
   for (var j = 0; j < tracks.length; j++) {
     if (tracks[j].mode === 'showing') bindCueDrop(tracks[j]);
   }
+  raiseAllCues();
 }
 
 function onSubStatus(st) {
@@ -1533,8 +1811,15 @@ function onSubStatus(st) {
 
 function renderQualityMenu(levels) {
   var sel = document.getElementById('quality-select');
+  var col = document.getElementById('menu-quality');
+  var list = document.getElementById('menu-quality-list');
   if (!sel) return;
-  if (!levels || levels.length <= 1) { sel.innerHTML = ''; sel.hidden = true; return; }
+  if (!levels || levels.length <= 1) {
+    sel.innerHTML = ''; sel.hidden = true;
+    if (col) col.hidden = true;
+    if (list) list.innerHTML = '';
+    return;
+  }
   sel.hidden = false;
   var html = '<option value="-1">Otomatis</option>';
   levels.forEach(function (lv, i) {
@@ -1543,11 +1828,40 @@ function renderQualityMenu(levels) {
   });
   sel.innerHTML = html;
   sel.value = '-1';
+  /* Kualitas tampil di menu pengaturan player (issue #7); select di
+     bawah judul hanya cermin state tersembunyi. */
+  if (col && list) {
+    col.hidden = false;
+    var rows = [{ value: -1, label: 'Otomatis' }];
+    levels.forEach(function (lv, i) {
+      rows.push({ value: i, label: lv && lv.height ? lv.height + 'p' : ('Level ' + (i + 1)) });
+    });
+    list.innerHTML = rows.map(function (r) {
+      return '<button type="button" class="player-menu__row' + (r.value === -1 ? ' is-active' : '') +
+        '" data-quality="' + r.value + '"><span class="player-menu__label">' + esc(r.label) +
+        '</span><span class="player-menu__check">' + icon('check') + '</span></button>';
+    }).join('');
+    list.querySelectorAll('.player-menu__row').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var v = parseInt(btn.getAttribute('data-quality'), 10);
+        var hls = watch.hd && watch.hd.hls;
+        if (hls) hls.nextLevel = isNaN(v) ? -1 : v;
+        sel.value = String(v);
+        list.querySelectorAll('.player-menu__row').forEach(function (b) {
+          b.classList.toggle('is-active', b === btn);
+        });
+      });
+    });
+  }
 }
 
 function hideQualityMenu() {
   var sel = document.getElementById('quality-select');
   if (sel) { sel.innerHTML = ''; sel.hidden = true; }
+  var col = document.getElementById('menu-quality');
+  if (col) col.hidden = true;
+  var list = document.getElementById('menu-quality-list');
+  if (list) list.innerHTML = '';
 }
 
 function updateSkipButtons(t) {
@@ -1563,6 +1877,7 @@ function updateSkipButtons(t) {
 
 /* ---------- Indikator server ---------- */
 function updateServerIndicator(name, state) {
+  name = displayServerName(name);
   var box = document.getElementById('server-switch');
   var nameEl = document.getElementById('server-name');
   if (nameEl) nameEl.textContent = name;
@@ -1612,10 +1927,10 @@ function showPlayerError(title, text, showLangBtn) {
   ov.innerHTML = '<p class="player__overlay-title">' + esc(title) + '</p>' +
     '<p>' + esc(text) + '</p>' +
     '<div class="player__overlay-actions">' +
-      (hasServers ? '<button class="btn btn-primary btn-sm" id="ov-retry" type="button">Coba Lagi</button>' : '') +
+      '<button class="btn btn-primary btn-sm" id="ov-retry" type="button">Coba Lagi</button>' +
       (showLangBtn ? '<button class="btn btn-ghost btn-sm" id="ov-lang" type="button">Ganti Bahasa</button>' : '') +
       (hasServers ? '<button class="btn btn-ghost btn-sm" id="ov-server" type="button">Ganti Server</button>' : '') +
-      (!hasServers ? '<a class="btn btn-ghost btn-sm" href="' + esc(backHref) + '">Kembali ke Detail Anime</a>' : '') +
+      '<a class="btn btn-ghost btn-sm" href="' + esc(backHref) + '">Kembali ke Detail Anime</a>' +
     '</div>';
   var retryBtn = document.getElementById('ov-retry');
   if (retryBtn) retryBtn.addEventListener('click', retryCurrentServer);
